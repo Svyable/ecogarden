@@ -102,3 +102,20 @@ test("calendar exports unfinished all-day tasks and escapes event text",()=>{
  const M=require("../operations-model.js"),s=M.ics([{date:"2027-03-01",name:"Review soil; water, and beds",done:false},{date:"2027-03-02",name:"Finished",done:true}],"20261201T000000Z");
  assert.match(s,/DTSTART;VALUE=DATE:20270301/);assert.ok(s.includes("Review soil\\; water\\, and beds"));assert.ok(!s.includes("Finished"));assert.ok(s.endsWith("END:VCALENDAR\r\n"));
 });
+
+test("inventory separates units and does not double count fulfilled commitments",()=>{
+ const M=require("../supply-model.js");
+ let moves=[{date:"2027-06-01",product:"Tomatoes",unit:"lb",qty:20,kind:"in"},{date:"2027-06-01",product:"Tomatoes",unit:"pint",qty:5,kind:"in"}];
+ let orders=[{due:"2027-06-02",channel:"CSA",product:"Tomatoes",unit:"lb",qty:12,price:4,status:"open"},{due:"2027-06-03",channel:"Market",product:"Tomatoes",unit:"lb",qty:10,price:4,status:"open"}];
+ let a=M.stock(moves,orders,"2027-06-02");assert.equal(a.length,2);assert.equal(a[0].shortfall,2);assert.equal(a[0].due,12);
+ let b=M.fulfill(moves,orders,0,"2027-06-02");assert.equal(M.stock(b.moves,b.orders,"2027-06-02")[0].onHand,8);assert.equal(M.stock(b.moves,b.orders,"2027-06-02")[0].committed,10);
+ assert.throws(()=>M.fulfill(b.moves,b.orders,1,"2027-06-02"),/Insufficient/);
+ assert.throws(()=>M.fulfill(b.moves,b.orders,0,"2027-06-02"),/not open/);
+});
+test("successive planting obeys overlapping bed capacity and harvest deadline",()=>{
+ const M=require("../supply-model.js"),o={start:"2027-04-01",end:"2027-06-30",interval:7,maturity:35,window:7,turn:0,area:300,batch:100,yieldRate:.5};
+ const r=M.succession(o);assert.equal(r.peak,300);assert.equal(r.rows.length,5);assert.equal(r.rejected,3);assert.equal(r.total,250);
+ for(let v of r.rows){assert.ok(v.last<=o.end);assert.ok(r.rows.filter(a=>a.sow<=v.sow&&a.release>v.sow).length*o.batch<=o.area)}
+ assert.throws(()=>M.succession({...o,batch:301}));
+ assert.throws(()=>M.day("2027-02-29"));
+});
