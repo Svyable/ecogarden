@@ -91,3 +91,14 @@ test("blueprint import conserves area and preserves service and protected types"
  const L=require("../farm-ledger.js"),d={version:1,name:"Test",acres:1,width:198,depth:220,cash:10000,property:0,baseCap:1000,reserve:5000,months:Array.from({length:12},()=>({sales:0,cost:0})),blocks:[{name:"Access",kind:"service",area:4356},{name:"Tunnel",kind:"protected",area:8712},{name:"Beds",kind:"field",area:30492}]};
  let blocks=L.strips(d);assert.equal(blocks[0].kind,"service");assert.equal(blocks[1].kind,"tunnel");assert.ok(Math.abs(blocks.reduce((s,b)=>s+b.w*b.h,0)-43560)<.001);assert.ok(Math.abs(blocks[2].y+blocks[2].h-220)<.001);assert.throws(()=>L.strips({...d,width:100}),/acreage mismatch/);
 });
+
+test("operations journal keeps harvest units separate and reconciles only selected year",()=>{
+ const M=require("../operations-model.js"),p={version:1,name:"Test farm",months:Array.from({length:12},()=>({sales:100,cost:50,hours:5,tasks:["Review field conditions"],harvest:[{crop:"Tomatoes",unit:"lb",qty:10}]}))};
+ const records=[{date:"2028-02-29",kind:"harvest",name:"Tomatoes",unit:"lb",amount:4},{date:"2028-02-29",kind:"harvest",name:"Tomatoes",unit:"pint",amount:2},{date:"2028-02-29",kind:"sales",name:"Tomatoes",amount:60},{date:"2028-02-29",kind:"cost",name:"Seed",amount:10},{date:"2028-02-29",kind:"labor",name:"Field",amount:3},{date:"2027-02-28",kind:"sales",name:"Other year",amount:500}];
+ const rows=M.monthly(2028,p,records),m=rows[1];assert.equal(m.recordCount,5);assert.equal(m.net,50);assert.equal(m.salesVariance,-40);assert.equal(m.harvestComparison[0].actual,4);assert.equal(m.harvestComparison[1].planned,null);assert.equal(m.harvestComparison[1].actual,2);assert.equal(rows[0].recordCount,0);
+ assert.equal(M.taskSuggestions(p,2028)[1].date,"2028-02-29");assert.throws(()=>M.dateKey("2027-02-29"));assert.throws(()=>M.validateRecord({...records[0],amount:-1}));
+});
+test("calendar exports unfinished all-day tasks and escapes event text",()=>{
+ const M=require("../operations-model.js"),s=M.ics([{date:"2027-03-01",name:"Review soil; water, and beds",done:false},{date:"2027-03-02",name:"Finished",done:true}],"20261201T000000Z");
+ assert.match(s,/DTSTART;VALUE=DATE:20270301/);assert.ok(s.includes("Review soil\\; water\\, and beds"));assert.ok(!s.includes("Finished"));assert.ok(s.endsWith("END:VCALENDAR\r\n"));
+});
